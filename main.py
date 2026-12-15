@@ -427,11 +427,14 @@ TRIGGERS = ("وریتی", "ورتی", "ورایتی", "وراتی")
 
 def should_reply(message, text, owner):
     chat_type = get_chat_type(message)
-    if owner:
-        return True
+
+    # در گروه، حتی مالک هم فقط با صدا زدن نام Verity پاسخ عادی می‌گیرد.
+    # دستورهای مدیریتی مالک پیش از این بررسی اجرا می‌شوند.
     if chat_type in ("group", "supergroup"):
         lowered = normalize_text(text).lower()
         return any(word in lowered for word in TRIGGERS)
+
+    # در گفت‌وگوی خصوصی به پیام‌ها پاسخ بده.
     return True
 
 
@@ -451,8 +454,11 @@ def handle_message(message):
         if handle_owner_command(chat_id, text):
             return
 
-    # پاسخ تصویری به درخواست آیتم حتی بدون صدا زدن نام Verity
-    if asks_for_iron(text):
+    # درخواست آیرون در گروه فقط همراه با صدا زدن نام Verity اجرا می‌شود.
+    # در گفت‌وگوی خصوصی، خود درخواست آیرون به‌تنهایی کافی است.
+    chat_type = get_chat_type(message)
+    has_trigger = any(word in normalize_text(text).lower() for word in TRIGGERS)
+    if asks_for_iron(text) and (chat_type not in ("group", "supergroup") or has_trigger):
         handle_iron_request(chat_id, message_id)
         return
 
