@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-ربات Verity — ربات ماینکرفتی بله با حافظه و پشتیبانی گروه.
-اجرا در GitHub Actions (cron هر ۵ دقیقه).
+ربات Verity — ربات ماینکرفتی بله با حافظه، پشتیبانی گروه و کامیت دوره‌ای.
+اجرا در GitHub Actions: هر ۶ ساعت، ۵ ساعت و ۵۰ دقیقه فعال، کامیت هر ۵ دقیقه.
 """
 
 import os
 import json
 import time
+import subprocess
 import traceback
 from datetime import datetime, timezone
 
@@ -18,24 +19,26 @@ import requests
 # ============================================================
 
 BOT_TOKEN = os.environ["BOT_TOKEN"]
-API_BASE = f"https://tapi.bale.ai/bot{BOT_TOKEN}"
 
 AI_BASE_URL = os.environ.get("AI_BASE_URL", "http://localhost:11434/v1")
 AI_MODEL = os.environ.get("AI_MODEL", "qwen2.5:7b")
 AI_API_KEY = os.environ.get("AI_API_KEY", "EMPTY")
-AI_TIMEOUT = int(os.environ.get("AI_TIMEOUT", "90"))
+AI_TIMEOUT = int(os.environ.get("AI_TIMEOUT", "60"))
 
 DB_PATH = os.environ.get("DB_PATH", "database_verity.json")
-MAX_HISTORY = int(os.environ.get("MAX_HISTORY", "10"))   # تعداد نوبت‌های نگه‌داری‌شده
+MAX_HISTORY = int(os.environ.get("MAX_HISTORY", "10"))
 MAX_USERS = int(os.environ.get("MAX_USERS", "500"))
 MAX_GROUPS = int(os.environ.get("MAX_GROUPS", "100"))
 
-# در گروه‌ها فقط وقتی منشن شود پاسخ بدهد
 GROUP_REQUIRE_MENTION = os.environ.get("GROUP_REQUIRE_MENTION", "true").lower() in ("1", "true", "yes", "on")
 
 MAX_MESSAGE_LEN = int(os.environ.get("MAX_MESSAGE_LEN", "4000"))
-
 BANNED_WORDS = [w.strip() for w in os.environ.get("BANNED_WORDS", "").split(",") if w.strip()]
+
+# حلقه‌ی اجرا
+RUN_DURATION = int(os.environ.get("RUN_DURATION", "300"))          # ثانیه
+COMMIT_INTERVAL = int(os.environ.get("COMMIT_INTERVAL", "300"))    # ثانیه
+POLL_TIMEOUT = int(os.environ.get("POLL_TIMEOUT", "30"))           # long-poll
 
 # ============================================================
 # شخصیت ربات
@@ -104,8 +107,8 @@ def new_db():
         "offset": 0,
         "created_at": utc_iso(),
         "updated_at": utc_iso(),
-        "private": {},   # user_id -> {history: [...], last_seen: ts}
-        "groups": {},    # chat_id -> {history: [...], last_seen: ts, title: str}
+        "private": {},
+        "groups": {},
     }
 
 
@@ -115,7 +118,6 @@ def load_db():
     try:
         with open(DB_PATH, "r", encoding="utf-8") as f:
             db = json.load(f)
-        # سازگاری با نسخه‌های قبلی
         db.setdefault("offset", 0)
         db.setdefault("private", {})
         db.setdefault("groups", {})
@@ -128,7 +130,6 @@ def load_db():
 
 def save_db(db):
     db["updated_at"] = utc_iso()
-    # هرس کردن اگر بیش از حد بزرگ شد
     _prune(db)
     tmp = DB_PATH + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
@@ -137,7 +138,6 @@ def save_db(db):
 
 
 def _prune(db):
-    # نگه‌داشتن آخرین MAX_USERS کاربر بر اساس last_seen
     if len(db["private"]) > MAX_USERS:
         items = sorted(db["private"].items(), key=lambda kv: kv[1].get("last_seen", 0), reverse=True)
         db["private"] = dict(items[:MAX_USERS])
@@ -164,6 +164,30 @@ def append_history(db, kind, cid, user_text, ai_text, extra=None):
     if extra:
         entry.update(extra)
     bucket[key] = entry
+
+
+# ============================================================
+# گیت
+# ============================================================
+
+def git_commit_db(message: str) -> bool:
+    """کامیت و پوش دیتابیس. خطاها را نادیده می‌گیرد."""
+    try:
+        r = subprocess.run(
+            ["git", "status", "--porcelain", DB_PATH],
+            capture_output=True, text=True,
+        )
+        if not r.stdout.strip():
+            return False
+        subprocess.run(["git", "add", DB_PATH], check=True)
+        subprocess.run(["git", "commit", "-m", message], check=True)
+        subprocess.run(["git", "pull", "--rebase"], check=False)
+        subprocess.run(["git", "push"], check=True)
+        print(f"[git] committed: {message}")
+        return True
+    except subprocess.CalledProcessError as e:
+        print(f"[git] error: {e}")
+        return False
 
 
 # ============================================================
@@ -216,7 +240,7 @@ class BaleAPI:
 # ============================================================
 
 class AIClient:
-    def __init__(self, base_url, model, api_key="EMPTY", timeout=90):
+    def __init__(self, base_url, model, api_key="EMPTY", timeout=60):
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.api_key = api_key
@@ -263,12 +287,10 @@ class Handler:
         return msg["chat"]["type"] in ("group", "supergroup")
 
     def _bot_mentioned(self, msg):
-        """آیا ربات در پیام منشن شده؟"""
         text = msg.get("text") or msg.get("caption") or ""
         low = text.lower()
         if self.bot_username and f"@{self.bot_username}" in low:
             return True
-        # منشن در entities
         for ent in msg.get("entities") or []:
             if ent.get("type") == "mention":
                 offset = ent.get("offset", 0)
@@ -280,7 +302,6 @@ class Handler:
                 user = ent.get("user") or {}
                 if user.get("id") == self.bot_id:
                     return True
-        # ریپلای به پیام ربات
         reply = msg.get("reply_to_message")
         if reply and reply.get("from", {}).get("id") == self.bot_id:
             return True
@@ -299,7 +320,7 @@ class Handler:
     def _chat_title(self, msg):
         return (msg.get("chat") or {}).get("title") or ""
 
-    # ---------- پاسخ به دستورات ----------
+    # ---------- دستورات ----------
     def handle_command(self, msg) -> bool:
         text = (msg.get("text") or "").strip()
         chat_id = msg["chat"]["id"]
@@ -350,23 +371,20 @@ class Handler:
 
         return False
 
-    # ---------- پردازش پیام معمولی ----------
+    # ---------- پردازش پیام ----------
     def process_message(self, msg):
         if not msg:
             return
         chat_id = msg["chat"]["id"]
         chat_type = msg["chat"]["type"]
 
-        # دستورات
         if self.handle_command(msg):
             return
 
-        # فقط پیام متنی
         text = self._clean_text(msg)
         if not text:
             return
 
-        # بررسی گروه
         if chat_type in ("group", "supergroup"):
             if GROUP_REQUIRE_MENTION and not self._bot_mentioned(msg):
                 return
@@ -376,19 +394,16 @@ class Handler:
             kind = "private"
             extra = None
         else:
-            return  # کانال یا نوع ناشناخته
+            return
 
-        # فیلتر کلمات
         text_for_ai = filter_banned(text)
         if not text_for_ai:
             return
 
-        # ساخت پیام‌ها
         db = load_db()
         history = get_history(db, kind, chat_id)
         author = self._author_name(msg)
 
-        # در گروه‌ها نام فرستنده را در پیام کاربر می‌گنجانیم تا مدل بفهمد کی حرف می‌زند
         if kind == "groups":
             user_content = f"[{author}]: {text_for_ai}"
         else:
@@ -398,7 +413,6 @@ class Handler:
         messages.extend(history)
         messages.append({"role": "user", "content": user_content})
 
-        # نشانگر تایپ
         try:
             self.api.send_typing(chat_id)
         except Exception:
@@ -411,41 +425,65 @@ class Handler:
 
         reply = filter_banned(reply)
 
-        # ارسال (تکه‌تکه)
         reply_to = msg.get("message_id")
         for i, part in enumerate(chunk_text(reply)):
             self.api.send_message(chat_id, part, reply_to=reply_to if i == 0 else None)
 
-        # ذخیره حافظه
         append_history(db, kind, chat_id, user_content, reply, extra=extra)
         save_db(db)
 
-    # ---------- حلقه اصلی ----------
+    # ---------- حلقه‌ی اصلی ----------
     def process_updates(self):
-        db = load_db()
-        offset = db.get("offset", 0)
-        updates = self.api.get_updates(offset, timeout=10)
+        """حلقه‌ی long-poll تا RUN_DURATION ثانیه، با کامیت دوره‌ای."""
+        start = time.time()
+        last_commit = time.time()
+        offset = load_db().get("offset", 0)
+        processed_total = 0
 
-        if not updates:
-            print("[run] no updates")
-            return
+        print(f"[loop] start, duration={RUN_DURATION}s, commit_every={COMMIT_INTERVAL}s")
 
-        for upd in updates:
+        while time.time() - start < RUN_DURATION:
             try:
-                offset = max(offset, upd["update_id"] + 1)
-                msg = upd.get("message") or upd.get("edited_message")
-                if not msg:
-                    continue
-                self.process_message(msg)
+                updates = self.api.get_updates(offset, timeout=POLL_TIMEOUT)
             except Exception:
                 traceback.print_exc()
-                continue
+                updates = []
 
-        # ذخیره offset حتی اگر پیام‌ها خطا دادند
+            for upd in updates:
+                try:
+                    offset = max(offset, upd["update_id"] + 1)
+                    msg = upd.get("message") or upd.get("edited_message")
+                    if msg:
+                        self.process_message(msg)
+                        processed_total += 1
+                except Exception:
+                    traceback.print_exc()
+                    continue
+
+            if updates:
+                db = load_db()
+                db["offset"] = offset
+                save_db(db)
+
+            if time.time() - last_commit >= COMMIT_INTERVAL:
+                git_commit_db(
+                    f"chore(verity): periodic memory update "
+                    f"(+{processed_total} msgs, {utc_iso()})"
+                )
+                last_commit = time.time()
+
+            if not updates:
+                time.sleep(1)
+
+        # پایان: ذخیره و کامیت نهایی
         db = load_db()
         db["offset"] = offset
         save_db(db)
-        print(f"[run] processed {len(updates)} updates, offset={offset}")
+        git_commit_db(
+            f"chore(verity): end-of-run memory update "
+            f"(total {processed_total} msgs, {utc_iso()})"
+        )
+        print(f"[loop] done, processed={processed_total}")
 
 
 # ============================================================
