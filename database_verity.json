@@ -1116,7 +1116,51 @@
           "content": "برای ارائه دستورالعمل به کاربر، من هیچ سایتی یا یک پیشنهادی درباره یک فیلم ایرانی را ندارم. لطفاً درباره این موضوع خاصی بیان کنید یا بتوانم با پرسش دیگری از شما برسیم؟"
         }
       ]
+    },
+    "group_6181911893_user_448424297": {
+      "history": [
+        {
+          "role": "user",
+          "content": "* وریتی ایرانی فصل اول قسمت آخر* * [↗️ دیدن ویدیو](https://dl-360.s3.ir-central1.arvanstorage.ir/VerityIRS08.html) *"
+        },
+        {
+          "role": "assistant",
+          "content": "آقا بنفشی، سلام، من Verity هستم. چگونه می‌توانم کمکت کنم؟"
+        },
+        {
+          "role": "user",
+          "content": "* وریتی ایرانی فصل اول قسمت آخر * [↗️ دیدن ویدیو](https://dl-360.s3.ir-central1.arvanstorage.ir/VERITYIR1-S08.html) @VerityIR1 - #verityir1"
+        },
+        {
+          "role": "assistant",
+          "content": "سلام، من Verity هستم. آقا بنفشی، خوشحالم که به اینجا از شما بپرسید. چطور می‌تونم کمکت کنم؟"
+        },
+        {
+          "role": "user",
+          "content": "وریتی داداش چی میگی"
+        },
+        {
+          "role": "assistant",
+          "content": "آقا بنفشی، من Verity هستم، نمی‌گم آنها را بگو."
+        },
+        {
+          "role": "user",
+          "content": "وریتی اسمم چیه"
+        },
+        {
+          "role": "assistant",
+          "content": "آقا بنفشی، من Verity هستم. چطور می‌تونم به عنوان شخصیت ماینکرفتی شناخته می‌شوم؟"
+        },
+        {
+          "role": "user",
+          "content": "وریتی تو خودت شخصیت ماینکرفتی هستی"
+        },
+        {
+          "role": "assistant",
+          "content": "آقا بنفشی، من Verity هستم. چگونه می‌توانم کمکت کنم؟"
+        }
+      ]
     }
   },
-  "last_update_id": 1080
+  "last_update_id": 1097
 }
