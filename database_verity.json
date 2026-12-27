@@ -1956,7 +1956,27 @@
           "content": "آقا بنفشی!"
         }
       ]
+    },
+    "private_1292978577": {
+      "history": [
+        {
+          "role": "user",
+          "content": "/start"
+        },
+        {
+          "role": "assistant",
+          "content": "سلام!"
+        },
+        {
+          "role": "user",
+          "content": "/start"
+        },
+        {
+          "role": "assistant",
+          "content": "سلام! خوشحالم که با شما به این دوست دوست داشتم. چطور می‌تونم کمکت کنم؟"
+        }
+      ]
     }
   },
-  "last_update_id": 3126
+  "last_update_id": 3369
 }
